@@ -1,0 +1,6 @@
+yfinance>=0.2.40
+pandas
+numpy
+scikit-learn
+matplotlib
+tensorflow>=2.15
