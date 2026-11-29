@@ -1,15 +1,3 @@
-"""
-Prediksi harga penutupan BBCA.JK dengan SimpleRNN dan LSTM  --  versi STABIL.
-
-Peningkatan stabilitas:
-  1. Data lebih panjang (2019-2025); split berdasarkan tanggal (uji = 2025).
-  2. Target = log-return harian (lebih stasioner), harga direkonstruksi dari return.
-  3. Multi-fitur: return, perubahan volume, rasio MA, RSI, volatilitas, rentang H-L.
-  4. Model kecil + Huber loss + EarlyStopping + ReduceLROnPlateau + clipnorm.
-  5. Banyak seed (N_SEEDS) -> laporan mean +- std, plus ENSEMBLE rata-rata antar-seed.
-
-Jalankan: python train.py
-"""
 import os
 import numpy as np
 import pandas as pd
@@ -21,9 +9,9 @@ import tensorflow as tf
 from sklearn.preprocessing import StandardScaler
 from tensorflow.keras import Sequential, layers, callbacks, optimizers
 
-# ---------------- Konfigurasi ----------------
+# Konfigurasi
 TICKER, START, END = "BBCA.JK", "2019-01-01", "2025-12-31"
-TRAIN_END, VAL_END = "2023-12-31", "2024-12-31"   # train <=2023, val=2024, test=2025
+TRAIN_END, VAL_END = "2023-12-31", "2024-12-31"  
 WINDOW = 30
 EPOCHS = int(os.environ.get("EPOCHS", 150))
 N_SEEDS = int(os.environ.get("N_SEEDS", 5))
@@ -36,14 +24,14 @@ try:
 except Exception:
     pass
 
-# ---------------- 1. Data ----------------
+# Data 
 raw = yf.download(TICKER, start=START, end=END, auto_adjust=False, progress=False)
 raw.columns = [c[0] if isinstance(c, tuple) else c for c in raw.columns]
 raw = raw[["Open", "High", "Low", "Close", "Volume"]].dropna()
 raw.to_csv("data/bbca_2019_2025.csv")
 print(f"Data: {raw.index[0].date()} s/d {raw.index[-1].date()} ({len(raw)} baris)")
 
-# ---------------- 2. Feature engineering ----------------
+# Feature engineering
 def rsi(close, n=14):
     d = close.diff()
     up = d.clip(lower=0).rolling(n).mean()
@@ -62,12 +50,12 @@ df["hl"] = (raw["High"] - raw["Low"]) / raw["Close"]
 df = df.replace([np.inf, -np.inf], np.nan).dropna()
 FEATS = ["ret", "vol_chg", "ma10", "ma30", "rsi", "volat", "hl"]
 
-# ---------------- 3. Split kronologis berdasarkan tanggal ----------------
+# Split kronologis berdasarkan tanggal
 tr_mask = df.index <= TRAIN_END
-scaler = StandardScaler().fit(df.loc[tr_mask, FEATS])       # fit hanya di train
+scaler = StandardScaler().fit(df.loc[tr_mask, FEATS])      
 F = scaler.transform(df[FEATS])
 ret = df["ret"].values
-RET_STD = ret[tr_mask].std()                                 # skala target
+RET_STD = ret[tr_mask].std()                                 
 y_all = ret / RET_STD
 
 def windows(mask):
@@ -88,7 +76,7 @@ true_close = close[i_te]
 true_ret = ret[i_te]
 dates_te = df.index[i_te]
 
-# ---------------- 4. Model ----------------
+# Model
 def build(kind):
     cell = layers.LSTM if kind == "LSTM" else layers.SimpleRNN
     m = Sequential([
@@ -116,10 +104,10 @@ def metrics(price_pred):
         DirAcc=float(np.mean(np.sign(pr) == np.sign(true_ret)) * 100),
     )
 
-# ---------------- 5. Latihan multi-seed ----------------
+# Latihan multi-seed
 rows, seed_preds, hists = [], {"SimpleRNN": [], "LSTM": []}, {}
-naive = metrics(prev_close); naive["DirAcc"] = float("nan")   # naive tidak punya arah
-rows.append({"Model": "Naive (t-1)", "Seed": "-", **naive})   # return = 0
+naive = metrics(prev_close); naive["DirAcc"] = float("nan")   
+rows.append({"Model": "Naive (t-1)", "Seed": "-", **naive})   
 
 for kind in ["SimpleRNN", "LSTM"]:
     for s in range(N_SEEDS):
@@ -160,7 +148,7 @@ summary = pd.DataFrame(summ)
 summary.to_csv("results/metrics_summary.csv", index=False)
 print("\n", summary.to_string(index=False))
 
-# ---------------- 6. Grafik ----------------
+# Grafik
 plt.figure(figsize=(8, 4))
 for k, h in hists.items():
     plt.plot(h["loss"], label=f"{k} train"); plt.plot(h["val_loss"], "--", label=f"{k} val")
